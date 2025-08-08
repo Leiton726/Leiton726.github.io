@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Astro Calculator — формулы для планет/звёзд/астероидов</title>
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;background:#0b1220;color:#e6eef8;padding:12px}
+  .card{background:#0f1724;border-radius:10px;padding:14px;margin:10px 0;box-shadow:0 6px 18px rgba(0,0,0,.6)}
+  label{display:block;margin-top:8px;font-size:14px}
+  input,select,button,textarea{width:100%;padding:8px;margin-top:6px;border-radius:6px;border:1px solid #223047;background:#071022;color:#e6eef8}
+  button{cursor:pointer;background:#1e88e5;border:none;color:white;font-weight:600}
+  .row{display:flex;gap:10px}
+  .col{flex:1}
+  .small{font-size:12px;color:#9fb0d3}
+  h1{margin:4px 0;font-size:20px}
+  .result{background:#071428;padding:12px;border-radius:8px;margin-top:10px;white-space:pre-wrap;font-family:monospace}
+  .units{font-size:12px;color:#9fb0d3}
+  .inline{display:inline-block;width:auto}
+  .mini{padding:6px;font-size:13px}
+  footer{font-size:12px;color:#9fb0d3;margin-top:12px}
+</style>
+</head>
+<body>
+  <h1>Astro Calculator — формулы звёзд, планет, астероидов</h1>
+  <div class="card">
+    <label>Выберите формулу</label>
+    <select id="formula">
+      <option value="density">Плотность объекта ρ = 3M / (4π R³)</option>
+      <option value="luminosity">Светимость звезды L = 4π R² σ T⁴</option>
+      <option value="gravity">Ускорение свободного падения g = G M / R²</option>
+      <option value="schwarzschild">Радиус Шварцшильда R = 2 G M / c²</option>
+      <option value="teff">Эффективная температура планеты T = 4√( L(1-a) / (16 π σ D²) )</option>
+      <option value="hill">Сфера Хилла r ≈ a * (m / (3(M+m)))^(1/3)</option>
+      <option value="period">Орбитальный период T = 2π sqrt(a³ / (G M))</option>
+      <option value="roche">Предел Роша a = R * (2 ρ_M / ρ_m)^(1/3)</option>
+      <option value="wien">Закон Вина λ = b / T</option>
+      <option value="abs_mag">Абсолютная звёздная величина M = 4.83 - 2.5 log10(L)</option>
+      <option value="app_mag">Видимая m = M + 5 log10(d/d0)</option>
+      <option value="v1">Первая космическая скорость v1 = sqrt(GM/(R+h))</option>
+      <option value="v2">Вторая космическая скорость v2 = sqrt(2) * v1</option>
+      <option value="asteroid_size">Средний размер астероида D = (x+y+z)/3</option>
+      <option value="asteroid_density">Плотность эллипсоида ρ = 3M/(4π a b c)</option>
+      <option value="horizon">Расстояние горизонта d = sqrt((R+h)² - R²)</option>
+      <option value="solar_constant">Солнечная постоянная S = L / (4π a²)</option>
+      <option value="illumination">Освещённость E = 10^((-14.18 - M) / 2.5)</option>
+      <option value="molar_mass">Молярная масса атмосферы M = Σ n_i m_i</option>
+      <option value="atm_density">Плотность атмосферы ρ = p M / (R_u T)</option>
+      <option value="atm_mass">Масса атмосферы M = (p × 4π R²) / g</option>
+    </select>
+
+    <div id="params" class="card" style="margin-top:10px"></div>
+
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button id="compute" class="mini">Вычислить</button>
+      <button id="copy" class="mini">Копировать результат</button>
+      <button id="save" class="mini">Сохранить параметры</button>
+      <button id="load" class="mini">Загрузить параметры</button>
+    </div>
+
+    <div id="out" class="result">Результат появится здесь...</div>
+  </div>
+
+  <footer>Сохраните файл и открывайте в любом браузере (Android/ПК). Можно установить как «Добавить на главный экран».</footer>
+
+<script>
+/* Константы */
+const constants = {
+  G: 6.674e-11,
+  sigma: 5.67e-8,
+  c: 3.0e8,
+  pi: Math.PI,
+  b_wien: 0.002897771955,
+  L_sun: 3.827e26,
+  M_earth: 5.972e24,
+  M_jupiter: 1.898e27,
+  R_earth: 6.371e6,
+  AU: 1.496e11,
+  d0_ly: 32.616, // в световых годах для видимой величины
+  R_u: 8.31446261815324
+};
+
+/* Шаблоны параметров для каждой формулы (label, id, placeholder, unit options) */
+const templates = {
+  density: [
+    {label:'Масса (m)', id:'m', placeholder:'в кг или выберите Earth/Jupiter', unit:true},
+    {label:'Радиус (R)', id:'R', placeholder:'в м или в км/радиусах Земли', unit:true}
+  ],
+  luminosity: [
+    {label:'Радиус звезды (R)', id:'R', placeholder:'в м или в радиусах Солнца', unit:true},
+    {label:'Температура (T)', id:'T', placeholder:'в Кельвинах', unit:false}
+  ],
+  gravity: [
+    {label:'Масса (M)', id:'M', placeholder:'в кг или Earth/Jupiter', unit:true},
+    {label:'Радиус (R)', id:'R', placeholder:'в м или км', unit:true}
+  ],
+  schwarzschild: [
+    {label:'Масса чёрной дыры (M)', id:'M', placeholder:'в кг или в массах Солнца', unit:true}
+  ],
+  teff: [
+    {label:'Светимость звезды L', id:'L', placeholder:'в Ваттах или в солнечных светимостях', unit:true},
+    {label:'Альбедо (a)', id:'a', placeholder:'от 0 до 1', unit:false},
+    {label:'Расстояние D', id:'D', placeholder:'в м или а.е', unit:true}
+  ],
+  hill: [
+    {label:'Большая полуось a (м)', id:'a', placeholder:'в м или а.е', unit:true},
+    {label:'Масса центрального тела M', id:'M', placeholder:'в кг', unit:true},
+    {label:'Масса объекта m', id:'m', placeholder:'в кг', unit:true}
+  ],
+  period: [
+    {label:'Большая полуось a', id:'a', placeholder:'в м или а.е', unit:true},
+    {label:'Масса центрального тела M', id:'M', placeholder:'в кг', unit:true}
+  ],
+  roche: [
+    {label:'Радиус центрального тела R', id:'R', placeholder:'в м', unit:true},
+    {label:'Плотность большого тела ρ_M', id:'rhoM', placeholder:'в кг/м³', unit:false},
+    {label:'Плотность малого тела ρ_m', id:'rhom', placeholder:'в кг/м³', unit:false}
+  ],
+  wien: [
+    {label:'Температура T (К)', id:'T', placeholder:'в К', unit:false}
+  ],
+  abs_mag: [
+    {label:'Светимость (в L☉)', id:'L', placeholder:'в солнечных светимостях', unit:false}
+  ],
+  app_mag: [
+    {label:'Абсолютная M', id:'M', placeholder:'безразмерная', unit:false},
+    {label:'Расстояние d (в световых годах)', id:'d', placeholder:'в св.годах', unit:false}
+  ],
+  v1: [
+    {label:'Масса M (кг)', id:'M', placeholder:'в кг или Earth/Jupiter', unit:true},
+    {label:'Радиус поверхности R (м)', id:'R', placeholder:'в м или км', unit:true},
+    {label:'Высота орбиты h (м)', id:'h', placeholder:'в м', unit:true}
+  ],
+  v2: [ /* v2 использует v1 */ {label:'Скорость первой v1 (м/с)', id:'v1', placeholder:'в м/с', unit:false} ],
+  asteroid_size: [
+    {label:'Размеры x, y, z (м) через запятую', id:'xyz', placeholder:'напр. 1000,800,600', unit:false}
+  ],
+  asteroid_density: [
+    {label:'Масса M (кг)', id:'M', placeholder:'в кг', unit:true},
+    {label:'Полуоси a,b,c (м) через запятую', id:'abc', placeholder:'напр. 500,400,300', unit:false}
+  ],
+  horizon: [
+    {label:'Радиус планеты R (м)', id:'R', placeholder:'в м', unit:true},
+    {label:'Высота наблюдения h (м)', id:'h', placeholder:'в м', unit:true}
+  ],
+  solar_constant: [
+    {label:'Светимость L (Вт)', id:'L', placeholder:'в Вт или в L☉', unit:true},
+    {label:'Большая полуось a (м)', id:'a', placeholder:'в м или а.е', unit:true}
+  ],
+  illumination: [
+    {label:'Абсолютная звёздная величина M_parent', id:'M', placeholder:'M звезды на планете', unit:false}
+  ],
+  molar_mass: [
+    {label:'Список газов и долей n_i:m_i (мольная доля:молярная масса кг/моль) через ;', id:'mix', placeholder:'напр. 0.78:0.028,0.21:0.032', unit:false}
+  ],
+  atm_density: [
+    {label:'Давление p (Па)', id:'p', placeholder:'в Па', unit:false},
+    {label:'Молярная масса атмосферы M (кг/моль)', id:'Mmol', placeholder:'в кг/моль', unit:false},
+    {label:'Температура T (К)', id:'T', placeholder:'в К', unit:false}
+  ],
+  atm_mass: [
+    {label:'Давление p (Па)', id:'p', placeholder:'в Па', unit:false},
+    {label:'Радиус планеты R (м)', id:'R', placeholder:'в м', unit:true},
+    {label:'g (м/с²)', id:'g', placeholder:'ускорение свободного падения', unit:false}
+  ]
+};
+
+/* Рендер параметров */
+function renderParams(key){
+  const container = document.getElementById('params');
+  container.innerHTML = '';
+  const list = templates[key] || [];
+  list.forEach(p=>{
+    const el = document.createElement('div');
+    el.innerHTML = `
+      <label>${p.label}</label>
+      <div class="row">
+        <input id="${p.id}" placeholder="${p.placeholder}" />
+        ${p.unit ? `<select id="${p.id}_unit" style="width:130px">
+          <option value="raw">raw (ввод в СИ)</option>
+          <option value="kg_earth">M_earth</option>
+          <option value="kg_jupiter">M_jupiter</option>
+          <option value="kg_sun">M_sun</option>
+          <option value="m">м</option>
+          <option value="km">км</option>
+          <option value="au">au</option>
+        </select>` : ''}
+      </div>
+      <div class="small">Подсказка: можно писать числа в экспоненциальной нотации, напр. 5.972e24</div>
+    `;
+    container.appendChild(el);
+  });
+}
+
+/* При смене формулы */
+document.getElementById('formula').addEventListener('change', e=>{
+  renderParams(e.target.value);
+  document.getElementById('out').textContent = 'Результат появится здесь...';
+});
+renderParams(document.getElementById('formula').value);
+
+/* Утилиты парсинга и конверсии */
+function toNumberWithUnit(val, unitSel){
+  if(val === null || val === undefined || val === '') return NaN;
+  // если содержит запятую как разделитель тысяч — уберём
+  val = String(val).trim().replace(/\s+/g,'').replace(',','.');
+  let num = Number(val);
+  if(!isFinite(num)){
+    // попробуем разобрать набор значений (для списков)
+    return NaN;
+  }
+  if(!unitSel || unitSel === 'raw') return num;
+  switch(unitSel){
+    case 'kg_earth': return num * constants.M_earth;
+    case 'kg_jupiter': return num * constants.M_jupiter;
+    case 'kg_sun': return num * constants.M_sun || num * 1.989e30;
+    case 'km': return num * 1000;
+    case 'm': return num;
+    case 'au': return num * constants.AU;
+    default: return num;
+  }
+}
+
+/* Компьютер функций */
+function compute(){
+  const key = document.getElementById('formula').value;
+  const out = document.getElementById('out');
+  try{
+    let resText = '';
+    const get = id => document.getElementById(id) ? document.getElementById(id).value : '';
+    const getUnit = id => document.getElementById(id+'_unit') ? document.getElementById(id+'_unit').value : 'raw';
+
+    const G = constants.G, sigma = constants.sigma, c = constants.c, pi = constants.pi;
+
+    if(key === 'density'){
+      const m = toNumberWithUnit(get('m'), getUnit('m'));
+      const R = toNumberWithUnit(get('R'), getUnit('R'));
+      const rho = 3 * m / (4 * pi * Math.pow(R,3));
+      resText = `Плотность ρ = ${rho.toExponential(6)} кг/м³`;
+    }
+
+    else if(key === 'luminosity'){
+      const R = toNumberWithUnit(get('R'), getUnit('R'));
+      const T = Number(get('T'));
+      const L = 4 * pi * R*R * sigma * Math.pow(T,4);
+      resText = `Светимость L = ${L.toExponential(6)} Вт\nОтн. солнечная: ${ (L / constants.L_sun).toExponential(6)} L☉`;
+    }
+
+    else if(key === 'gravity'){
+      const M = toNumberWithUnit(get('M'), getUnit('M'));
+      const R = toNumberWithUnit(get('R'), getUnit('R'));
+      const g = G * M / (R*R);
+      resText = `Ускорение g = ${g.toFixed(6)} м/с²`;
+    }
+
+    else if(key === 'schwarzschild'){
+      const M = toNumberWithUnit(get('M'), getUnit('M'));
+      const Rsch = 2 * G * M / (c*c);
+      resText = `Радиус Шварцшильда R_s = ${Rsch} м = ${ (Rsch/1000).toFixed(3)} км`;
+    }
+
+    else if(key === 'teff'){
+      let L = toNumberWithUnit(get('L'), getUnit('L'));
+      const a = Number(get('a'));
+      let D = toNumberWithUnit(get('D'), getUnit('D'));
+      // если L введён в L_sun (единица raw позволяет), user may input solar; but unit select supports raw only. assume raw allowed.
+      const T = Math.pow( (L*(1 - a)) / (16 * pi * sigma * D*D), 1/4 );
+      resText = `Эффективная температура T = ${T.toFixed(2)} К`;
+    }
+
+    else if(key === 'hill'){
+      const a = toNumberWithUnit(get('a'), getUnit('a'));
+      const M = toNumberWithUnit(get('M'), getUnit('M'));
+      const m = toNumberWithUnit(get('m'), getUnit('m'));
+      const r = a * Math.pow( m / (3*(M + m)), 1/3 );
+      resText = `Радиус сферы Хилла r ≈ ${r.toExponential(6)} м`;
+    }
+
+    else if(key === 'period'){
+      const a = toNumberWithUnit(get('a'), getUnit('a'));
+      const M = toNumberWithUnit(get('M'), getUnit('M'));
+      const T = 2 * pi * Math.sqrt( Math.pow(a,3) / (G * M) );
+      resText = `Орбитальный период T = ${T.toExponential(6)} с = ${(T/86400).toFixed(6)} сут`;
+    }
+
+    else if(key === 'roche'){
+      const R = toNumberWithUnit(get('R'), getUnit('R'));
+      const rhoM = Number(get('rhoM'));
+      const rhom = Number(get('rhom'));
+      const a = R * Math.pow( 2 * rhoM / rhom, 1/3 );
+      resText = `Предел Роша a = ${a.toExponential(6)} м`;
+    }
+
+    else if(key === 'wien'){
+      const T = Number(get('T'));
+      const lambda = constants.b_wien / T;
+      resText = `Длина волны λ_max = ${lambda} м = ${(lambda*1e9).toFixed(3)} нм`;
+    }
+
+    else if(key === 'abs_mag'){
+      const L = Number(get('L'));
+      const M = 4.83 - 2.5 * Math.log10(L);
+      resText = `Абсолютная величина M = ${M.toFixed(4)}`;
+    }
+
+    else if(key === 'app_mag'){
+      const M = Number(get('M'));
+      const d = Number(get('d'));
+      const m = M + 5 * Math.log10(d / constants.d0_ly);
+      resText = `Видимая величина m = ${m.toFixed(4)}`;
+    }
+
+    else if(key === 'v1'){
+      const M = toNumberWithUnit(get('M'), getUnit('M'));
+      const R = toNumberWithUnit(get('R'), getUnit('R'));
+      const h = toNumberWithUnit(get('h'), getUnit('h'));
+      const v1 = Math.sqrt( G * M / (R + h) );
+      resText = `Первая космическая скорость v1 = ${v1.toFixed(3)} м/с`;
+    }
+
+    else if(key === 'v2'){
+      const v1 = Number(get('v1'));
+      const v2 = Math.sqrt(2) * v1;
+      resText = `Вторая космическая скорость v2 = ${v2.toFixed(3)} м/с`;
+    }
+
+    else if(key === 'asteroid_size'){
+      const xyz = get('xyz').split(',').map(s=>Number(s.trim()));
+      const avg = xyz.reduce((a,b)=>a+b,0)/xyz.length;
+      resText = `Средний размер D = ${avg} м`;
+    }
+
+    else if(key === 'asteroid_density'){
+      const M = toNumberWithUnit(get('M'), getUnit('M'));
+      const abc = get('abc').split(',').map(s=>Number(s.trim()));
+      const [a,b,c] = abc;
+      const rho = 3 * M / (4 * pi * a * b * c);
+      resText = `Плотность эллипсоида ρ = ${rho.toExponential(6)} кг/м³`;
+    }
+
+    else if(key === 'horizon'){
+      const R = toNumberWithUnit(get('R'), getUnit('R'));
+      const h = toNumberWithUnit(get('h'), getUnit('h'));
+      const d = Math.sqrt( Math.pow(R + h,2) - R*R );
+      resText = `Дальность горизонта d = ${d.toFixed(3)} м = ${(d/1000).toFixed(3)} км`;
+    }
+
+    else if(key === 'solar_constant'){
+      const L = toNumberWithUnit(get('L'), getUnit('L'));
+      const a = toNumberWithUnit(get('a'), getUnit('a'));
+      const S = L / (4 * pi * a * a);
+      resText = `Солнечная постоянная S = ${S.toExponential(6)} Вт/м²`;
+    }
+
+    else if(key === 'illumination'){
+      const M = Number(get('M'));
+      const E = Math.pow(10, ((-14.18 - M) / 2.5));
+      resText = `Освещённость E ≈ ${E.toExponential(6)} люкс`;
+    }
+
+    else if(key === 'molar_mass'){
+      const mix = get('mix').split(',').map(s=>s.trim()).filter(Boolean);
+      let total = 0;
+      mix.forEach(pair=>{
+        const [frac, mm] = pair.split(':').map(x=>Number(x));
+        total += frac * mm;
+      });
+      resText = `Молярная масса смеси M = ${total} кг/моль`;
+    }
+
+    else if(key === 'atm_density'){
+      const p = Number(get('p'));
+      const Mmol = Number(get('Mmol'));
+      const T = Number(get('T'));
+      const rho = p * Mmol / (constants.R_u * T);
+      resText = `Плотность атмосферы ρ = ${rho.toExponential(6)} кг/м³`;
+    }
+
+    else if(key === 'atm_mass'){
+      const p = Number(get('p'));
+      const R = toNumberWithUnit(get('R'), getUnit('R'));
+      const g = Number(get('g'));
+      const M = (p * 4 * pi * R * R) / g;
+      resText = `Масса атмосферы M = ${M.toExponential(6)} кг`;
+    }
+
+    else resText = 'Формула не реализована';
+    out.textContent = resText;
+  } catch(err){
+    out.textContent = 'Ошибка вычислений: ' + err;
+  }
+}
+
+/* События кнопок */
+document.getElementById('compute').addEventListener('click', compute);
+
+document.getElementById('copy').addEventListener('click', ()=>{
+  const txt = document.getElementById('out').textContent;
+  navigator.clipboard?.writeText(txt).then(()=>alert('Скопировано в буфер обмена'), ()=>alert('Не удалось скопировать'));
+});
+
+document.getElementById('save').addEventListener('click', ()=>{
+  const key = document.getElementById('formula').value;
+  const container = document.getElementById('params');
+  const inputs = container.querySelectorAll('input, select');
+  const data = {formula:key, params:{}};
+  inputs.forEach(i=>{
+    data.params[i.id] = i.value;
+  });
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'astro_params.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+
+document.getElementById('load').addEventListener('click', ()=>{
+  const inp = document.createElement('input'); inp.type='file'; inp.accept='application/json';
+  inp.onchange = e=>{
+    const f = e.target.files[0]; if(!f) return;
+    const r = new FileReader();
+    r.onload = ev=>{
+      try{
+        const data = JSON.parse(ev.target.result);
+        if(data.formula) document.getElementById('formula').value = data.formula;
+        renderParams(document.getElementById('formula').value);
+        setTimeout(()=>{
+          for(const k in data.params){
+            const el = document.getElementById(k);
+            if(el) el.value = data.params[k];
+          }
+        },50);
+      }catch(err){ alert('Ошибка загрузки: '+err); }
+    };
+    r.readAsText(f);
+  };
+  inp.click();
+});
+</script>
+</body>
+</html>
